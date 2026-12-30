@@ -283,8 +283,18 @@ if __name__ == "__main__":
     app.setApplicationName("thezuk")
     app.setWindowIcon(QIcon(FOX))
     paths = QStandardPaths
-    engine = Engine(paths.writableLocation(paths.AppDataLocation),
-                    paths.writableLocation(paths.DownloadLocation))
+    if "--smoke-test" in sys.argv:
+        from tempfile import TemporaryDirectory
+        scratch = TemporaryDirectory()
+        engine = Engine(scratch.name, scratch.name, dict(
+            listen_interfaces="127.0.0.1:0", enable_dht=False,
+            enable_lsd=False, enable_upnp=False, enable_natpmp=False))
+        if app.windowIcon().isNull() or not Path(FOX).is_file():
+            sys.exit(2)
+        QTimer.singleShot(1000, app.quit)
+    else:
+        engine = Engine(paths.writableLocation(paths.AppDataLocation),
+                        paths.writableLocation(paths.DownloadLocation))
     app.aboutToQuit.connect(engine.close)
     window = Window(engine)
     window.show()

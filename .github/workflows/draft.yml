@@ -1,0 +1,60 @@
+name: Prepare a Mac release
+on:
+  workflow_dispatch:
+    inputs:
+      build:
+        description: Successful Mac build run ID on main
+        required: true
+        type: string
+      version:
+        description: Release tag (vX.Y.Z)
+        required: true
+        type: string
+
+permissions:
+  actions: read
+  contents: write
+
+jobs:
+  draft:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      BUILD: ${{ inputs.build }}
+      TAG: ${{ inputs.version }}
+    steps:
+      - name: Check the source and prepare a draft from verified artifacts
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$BUILD" =~ ^[0-9]+$ ]]
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          api="repos/$REPO/actions"
+          run="$api/runs/$BUILD"
+          gh api "$run" > run.json
+          jq -e --arg repo "$REPO" '
+            .path == ".github/workflows/mac.yml" and
+            .head_repository.full_name == $repo and .head_branch == "main" and
+            (.event == "push" or .event == "workflow_dispatch") and
+            .conclusion == "success"' run.json
+          sha=$(jq -r .head_sha run.json)
+          gh api "$run/artifacts" > artifacts.json
+          for model in Apple-Silicon Intel; do
+            name="thezuk-$model"
+            artifact=$(jq -ce --arg name "$name" '
+              [.artifacts[] | select(.name == $name and .expired == false)]
+              | select(length == 1) | .[0]' artifacts.json)
+            id=$(jq -r .id <<< "$artifact")
+            digest=$(jq -r .digest <<< "$artifact")
+            gh api "$api/artifacts/$id/zip" > "$name.zip"
+            echo "${digest#sha256:}  $name.zip" | sha256sum -c -
+            unzip -p "$name.zip" "$name.dmg" > "$name.dmg"
+            test -s "$name.dmg"
+          done
+          sha256sum thezuk-*.dmg | tee SHA256SUMS.txt
+          gh release create "$TAG" -R "$REPO" --draft --target "$sha" \
+            --title "thezuk $TAG for Mac" --notes "Built from $sha in run $BUILD." \
+            thezuk-Apple-Silicon.dmg thezuk-Intel.dmg SHA256SUMS.txt

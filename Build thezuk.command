@@ -23,6 +23,18 @@ cp LICENSE build/notices/thezuk.txt
 .venv/bin/python -m PyInstaller --windowed --noconfirm --name thezuk \
   --osx-bundle-identifier app.thezuk.desktop --icon thezuk.icns \
   --add-data "fox.png:." --add-data "build/notices:Licenses" thezuk.py
+.venv/bin/python - <<'PYTHON'
+import plistlib
+from pathlib import Path
+path = Path("dist/thezuk.app/Contents/Info.plist")
+info = plistlib.loads(path.read_bytes())
+info.update(CFBundleShortVersionString="0.3.0", CFBundleVersion="3",
+            LSMinimumSystemVersion="14.0",
+            CFBundleURLTypes=[dict(CFBundleURLName="BitTorrent magnet link",
+                                   CFBundleURLSchemes=["magnet"],
+                                   LSHandlerRank="Alternate", CFBundleTypeRole="Viewer")])
+path.write_bytes(plistlib.dumps(info))
+PYTHON
 codesign --force --deep --sign - dist/thezuk.app
 codesign --verify --deep --strict dist/thezuk.app
 echo "Built thezuk. Drag thezuk.app to Applications."
